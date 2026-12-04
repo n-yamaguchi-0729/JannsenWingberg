@@ -1,0 +1,173 @@
+name: Lean
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library-procgroups:
+    name: ProCGroups
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-procgroups
+      library: ProCGroups
+
+  library-valuedfieldtheory:
+    name: ValuedFieldTheory
+    needs: library-procgroups
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-valuedfieldtheory
+      library: ValuedFieldTheory
+
+  library-galoiscohomology:
+    name: GaloisCohomology
+    needs: library-valuedfieldtheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-galoiscohomology
+      library: GaloisCohomology
+
+  library-schemetheory:
+    name: SchemeTheory
+    needs: library-galoiscohomology
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-schemetheory
+      library: SchemeTheory
+
+  library-classfieldtheory-algebra:
+    name: ClassFieldTheory.Algebra
+    needs: library-schemetheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-algebra
+      library: ClassFieldTheory.Algebra
+
+  library-classfieldtheory-abstractclassfieldtheory:
+    name: ClassFieldTheory.AbstractClassFieldTheory
+    needs: library-classfieldtheory-algebra
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-abstractclassfieldtheory
+      library: ClassFieldTheory.AbstractClassFieldTheory
+
+  library-classfieldtheory-lubintate:
+    name: ClassFieldTheory.LubinTate
+    needs: library-classfieldtheory-abstractclassfieldtheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-lubintate
+      library: ClassFieldTheory.LubinTate
+
+  library-classfieldtheory-algebraicnumbertheory:
+    name: ClassFieldTheory.AlgebraicNumberTheory
+    needs: library-classfieldtheory-lubintate
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-algebraicnumbertheory
+      library: ClassFieldTheory.AlgebraicNumberTheory
+
+  library-classfieldtheory-localclassfieldtheory-classformation:
+    name: ClassFieldTheory.LocalClassFieldTheory.ClassFormation
+    needs: library-classfieldtheory-algebraicnumbertheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-localclassfieldtheory-classformation
+      library: ClassFieldTheory.LocalClassFieldTheory.ClassFormation
+
+  library-classfieldtheory-localclassfieldtheory-lubintateapplication:
+    name: ClassFieldTheory.LocalClassFieldTheory.LubinTateApplication
+    needs: library-classfieldtheory-localclassfieldtheory-classformation
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-localclassfieldtheory-lubintateapplication
+      library: ClassFieldTheory.LocalClassFieldTheory.LubinTateApplication
+
+  library-classfieldtheory-localclassfieldtheory-finite:
+    name: ClassFieldTheory.LocalClassFieldTheory.Finite
+    needs: library-classfieldtheory-localclassfieldtheory-lubintateapplication
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-localclassfieldtheory-finite
+      library: ClassFieldTheory.LocalClassFieldTheory.Finite
+
+  library-classfieldtheory-localclassfieldtheory:
+    name: ClassFieldTheory.LocalClassFieldTheory
+    needs: library-classfieldtheory-localclassfieldtheory-finite
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory-localclassfieldtheory
+      library: ClassFieldTheory.LocalClassFieldTheory
+
+  library-classfieldtheory:
+    name: ClassFieldTheory
+    needs: library-classfieldtheory-localclassfieldtheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-classfieldtheory
+      library: ClassFieldTheory
+
+  library-etalefundamentalgroups:
+    name: EtaleFundamentalGroups
+    needs: library-classfieldtheory
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-etalefundamentalgroups
+      library: EtaleFundamentalGroups
+
+  library-sawintotallyrealtowers:
+    name: SawinTotallyRealTowers
+    needs: library-etalefundamentalgroups
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-sawintotallyrealtowers
+      library: SawinTotallyRealTowers
+
+  library-jannsenwingberg:
+    name: JannsenWingberg
+    needs: library-sawintotallyrealtowers
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: library-jannsenwingberg
+      library: JannsenWingberg
+
+  all:
+    name: Nyll.All and Nyll
+    needs: library-jannsenwingberg
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/library-stage.yml
+    with:
+      stage: all
+      target: +Nyll.All
+
+  verify:
+    name: NanoDa and Lean kernel replay
+    needs: all
+    if: github.event.repository.private == false
+    uses: ./.github/workflows/proof-check.yml

@@ -1,0 +1,98 @@
+COPYRIGHT AND THIRD-PARTY NOTICES
+
+Apache License, Version 2.0. See LICENSE.
+The following notices apply only to the Lean files included in this extract.
+Source-specific copyright and author notices remain in those files.
+
+Anthropic FLT: SchemeTheory
+---------------------------
+
+Copyright 2026 Anthropic, PBC.
+License: Apache License, Version 2.0.
+Included-file source mapping: Nyll/SchemeTheory/ANTHROPIC_FLT_SOURCE.md
+Preserved upstream NOTICE: Nyll/SchemeTheory/ANTHROPIC_FLT_NOTICE
+Preserved earlier-source attribution: Nyll/SchemeTheory/ANTHROPIC_FLT_ATTRIBUTION.md
+Earlier copyright holders and authors are not replaced by Anthropic.
+
+Nyll/SchemeTheory/RingTheory/Descent/EtaleAtPrimeNormality.lean
+
+Additional source-specific credits
+----------------------------------
+
+Nyll/EtaleFundamentalGroups/StrictHenselian/PointedEtaleNeighborhoods.lean
+Copyright (c) 2026 Joël Riou. All rights reserved.
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729). All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Merten, Joël Riou
+
+The initially-small argument is extracted from Mathlib/AlgebraicGeometry/Sites/EtalePoint.lean
+at https://github.com/leanprover-community/mathlib4/blob/065356127b1dc0016f66b7283ce0ce2c4055aa55/Mathlib/AlgebraicGeometry/Sites/EtalePoint.lean.
+The bottom-topology point and arbitrary-field generalization are by
+Naganori Yamaguchi (assisted by OpenAI Codex).
+
+Nyll/GaloisCohomology/Cyclic/IntegralTateCup.lean
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729).
+Copyright (c) 2026 The Tau Ceti contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Naganori Yamaguchi (assisted by OpenAI Codex), The Tau Ceti contributors
+
+The degree-shifting construction follows Tau Ceti's
+`RepresentationTheory/Homological/TateCohomology/Cup/Product.lean`.
+
+Nyll/GaloisCohomology/Cyclic/IntegralTateCupConnecting.lean
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729).
+Copyright (c) 2026 The Tau Ceti contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Naganori Yamaguchi (assisted by OpenAI Codex), The Tau Ceti contributors
+
+The comparison with split sequences follows Tau Ceti's
+`RepresentationTheory/Homological/TateCohomology/Cup/Delta.lean`.
+
+Nyll/GaloisCohomology/Cyclic/IntegralTateSplitSequences.lean
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729).
+Copyright (c) 2026 The Tau Ceti contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Naganori Yamaguchi (assisted by OpenAI Codex), The Tau Ceti contributors
+
+The comparison with split sequences follows Tau Ceti's
+`RepresentationTheory/Homological/TateCohomology/Cup/Delta.lean`.
+
+Nyll/GaloisCohomology/Cyclic/IntegralTateTensorShift.lean
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729).
+Copyright (c) 2026 The Tau Ceti contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Naganori Yamaguchi (assisted by OpenAI Codex), Claude
+
+The tensor trace argument follows Tau Ceti's
+`RepresentationTheory/Homological/TateCohomology/Coinduced.lean`.
+
+Nyll/SchemeTheory/RingTheory/Ramification/FiniteInvariantRingImage.lean
+Copyright (c) 2024 Thomas Browning. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Thomas Browning
+
+The characteristic-polynomial argument is adapted from
+Mathlib/RingTheory/Invariant/Basic.lean, lines 413–446, at
+https://github.com/leanprover-community/mathlib4/blob/065356127b1dc0016f66b7283ce0ce2c4055aa55/Mathlib/RingTheory/Invariant/Basic.lean#L413-L446
+
+Copyright (c) 2026 Naganori Yamaguchi. All rights reserved.
+The RingHom-only decomposition is by
+Naganori Yamaguchi (assisted by OpenAI Codex).
+https://github.com/n-yamaguchi-0729
+
+Nyll/SchemeTheory/RingTheory/Ramification/NormalizationGaloisInvariant.lean
+Copyright (c) 2024 Thomas Browning. All rights reserved.
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729). All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Thomas Browning, Naganori Yamaguchi (assisted by OpenAI Codex)
+
+Nyll/SchemeTheory/RingTheory/Ramification/ProfiniteInertiaMap.lean
+Copyright (c) 2024 Thomas Browning. All rights reserved.
+Copyright (c) 2026 Naganori Yamaguchi (https://github.com/n-yamaguchi-0729). All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Thomas Browning, Naganori Yamaguchi (assisted by OpenAI Codex)
+
+Adapted from Ideal.map_stabilizer_of_surjective and Ideal.map_inertia_of_surjective:
+https://github.com/leanprover-community/mathlib4/blob/065356127b1dc0016f66b7283ce0ce2c4055aa55/Mathlib/RingTheory/Invariant/Basic.lean#L486-L532
+The finite-kernel calls are replaced by the existing profinite transitivity
+and quotient-action surjectivity owners, with a separate quotient scope.

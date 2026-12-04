@@ -1,0 +1,80 @@
+{
+  "externalModuleRoots": [
+    "Mathlib",
+    "Lean",
+    "Init",
+    "Std",
+    "Batteries",
+    "Qq",
+    "Aesop",
+    "Plausible"
+  ],
+  "excludedDirectories": [
+    ".git",
+    ".lake",
+    "tmp",
+    "__pycache__"
+  ],
+  "enforceSourcePolicy": true,
+  "owners": {
+    "ProCGroups": [
+      "Nyll.ProCGroups"
+    ],
+    "ValuedFieldTheory": [
+      "Nyll.ValuedFieldTheory"
+    ],
+    "GaloisCohomology": [
+      "Nyll.GaloisCohomology"
+    ],
+    "SchemeTheory": [
+      "Nyll.SchemeTheory"
+    ],
+    "ClassFieldTheory": [
+      "Nyll.ClassFieldTheory"
+    ],
+    "EtaleFundamentalGroups": [
+      "Nyll.EtaleFundamentalGroups"
+    ],
+    "SawinTotallyRealTowers": [
+      "Nyll.SawinTotallyRealTowers"
+    ],
+    "JannsenWingberg": [
+      "Nyll.JannsenWingberg"
+    ],
+    "EntryPoint": [
+      "Nyll"
+    ]
+  },
+  "roots": [
+    "Nyll"
+  ],
+  "orderedLibraries": [
+    "ProCGroups",
+    "ValuedFieldTheory",
+    "GaloisCohomology",
+    "SchemeTheory",
+    "ClassFieldTheory",
+    "EtaleFundamentalGroups",
+    "SawinTotallyRealTowers",
+    "JannsenWingberg"
+  ],
+  "primaryRoots": [
+    "Nyll.JannsenWingberg.All"
+  ],
+  "depths": {
+    "ProCGroups": 1,
+    "ValuedFieldTheory": 1,
+    "GaloisCohomology": 1,
+    "SchemeTheory": 1,
+    "ClassFieldTheory": 2,
+    "EtaleFundamentalGroups": 2,
+    "SawinTotallyRealTowers": 3,
+    "JannsenWingberg": 3
+  },
+  "leanToolchain": "leanprover/lean4:v4.36.0",
+  "mathlibRevision": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "mathlibRepository": "https://github.com/leanprover-community/mathlib4.git",
+  "excludedPaths": [
+    ".github/scripts/publication"
+  ]
+}
