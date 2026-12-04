@@ -25,6 +25,21 @@ import scope
 import verify
 
 
+class ModuleReplayTests(unittest.TestCase):
+    def test_exact_module_coverage(self):
+        result = verify.check_module_replay("replaying Nyll.B\nreplaying Nyll.A\n",
+                                            {"Nyll.A", "Nyll.B"})
+        self.assertEqual(result["moduleCount"], 2)
+        self.assertFalse(result["importsRecheckedFromEmpty"])
+
+    def test_missing_duplicate_extra_or_fresh_output_is_rejected(self):
+        for text in ("", "replaying Nyll.A\n", "replaying Nyll.A\nreplaying Nyll.A\n",
+                     "replaying Nyll.A\nreplaying Nyll.B\nreplaying Nyll.C\n",
+                     "replaying Nyll.A with --fresh\nreplaying Nyll.B\n"):
+            with self.subTest(text=text), self.assertRaises(verify.VerificationError):
+                verify.check_module_replay(text, {"Nyll.A", "Nyll.B"})
+
+
 class ScopeTests(unittest.TestCase):
     def test_measured_priority_preserves_unknown_shards_and_ties(self):
         keys = ["unknown", "short", "long", "tied"]
@@ -435,6 +450,13 @@ class WorkflowTests(unittest.TestCase):
                 result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + gate],
                     env={'PLAN_RESULT': plan, 'VERIFY_RESULT': verify_result}, capture_output=True)
                 self.assertEqual(result.returncode == 0, plan == verify_result == 'success')
+
+    def test_module_replay_caller_preserves_full_manual_replay(self):
+        workflow = public_ci.library_workflow(["Target"], module_replay=True)
+        self.assertIn("full-kernel-replay:", workflow)
+        self.assertIn("module-replay: ${{ !inputs.full-kernel-replay }}", workflow)
+        with self.assertRaises(ValueError):
+            public_ci.library_workflow(["Target"], proof_only=True, module_replay=True)
 
     def test_preserves_three_existing_verification_workflows(self):
         self.assertEqual(public_ci.VERIFICATION_REPOS,

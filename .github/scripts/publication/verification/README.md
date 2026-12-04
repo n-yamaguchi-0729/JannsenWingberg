@@ -78,3 +78,13 @@ lanes. Without a history file, the original order is retained.
 
 Local NYLL validation must use the designated canonical Lake root and existing build
 guards. Public export checkouts are not local build roots.
+
+### Per-module official replay
+
+JannsenWingberg's ordinary CI runs the toolchain's official `leanchecker` on
+all project modules, each from its compiled imports. The phase fails unless
+the logged module set equals the audited source manifest and the checker
+exits successfully. It does not replay external dependencies from empty.
+The independent NanoDa and declaration/axiom-audit phase still runs unchanged.
+Use the `full-kernel-replay` manual workflow input for the original separate
+fresh-environment replay of the whole dependency closure.
