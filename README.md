@@ -60,6 +60,14 @@ lake exe cache get
 lake --wfail build
 ```
 
+### Download a CI-built cache
+
+The [Releases page](https://github.com/n-yamaguchi-0729/JannsenWingberg/releases)
+lists Linux x86_64 proof caches for exact `main` commits that finished
+the build, NanoDa verification, and declaration audit. Choose the
+`cache-<commit>-linux-x86_64` release matching your checkout and follow
+its download and restore instructions. Mathlib's cache is separate.
+
 ## License
 
 <!-- nyll-publication:credits:begin -->

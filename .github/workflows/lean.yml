@@ -173,3 +173,14 @@ jobs:
     uses: ./.github/workflows/proof-check.yml
     with:
       kernel-replay: false
+
+  publish-cache:
+    name: Publish verified Lean cache
+    needs: verify
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/cache-release.yml
+    with:
+      cache-kind: modern
+      cache-prefix: proof-build-v4

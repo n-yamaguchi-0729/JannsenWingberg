@@ -245,7 +245,7 @@ def desired_ci(repo, record, *, seed_config=None):
         proof_only = bool(verify and re.search(r"^      kernel-replay: false$", verify[0], re.M))
         desired[".github/workflows/lean.yml"] = library_workflow(
             ordered, modules=record["canonical_modules"] if manual else None,
-            publish_cache=not manual, proof_only=proof_only,
+            publish_cache=True, proof_only=proof_only,
             module_replay=bool(verify and re.search(
                 r"^      module-replay:", verify[0], re.M))).encode()
     if name in VERIFICATION_REPOS:
@@ -258,12 +258,11 @@ def desired_ci(repo, record, *, seed_config=None):
         desired[".github/workflows/build-library.yml"] = (TEMPLATES / "build-library.yml").read_bytes()
         desired[".github/workflows/lean.yml"] = legacy_workflow(
             (repo / ".github/workflows/lean.yml").read_text(), library_stages(ordered)).encode()
-    if name == "JannsenWingberg":
-        return desired
     desired[".github/workflows/cache-release.yml"] = (TEMPLATES / "cache-release.yml").read_bytes()
     desired[".github/scripts/cache-export.py"] = (TEMPLATES / "cache-export.py").read_bytes()
-    desired[".github/workflows/cache-notes.yml"] = (TEMPLATES / "cache-notes.yml").read_bytes()
     desired[".github/scripts/cache-notes.py"] = (TEMPLATES / "cache-notes.py").read_bytes()
+    if name != "JannsenWingberg":
+        desired[".github/workflows/cache-notes.yml"] = (TEMPLATES / "cache-notes.yml").read_bytes()
     return desired
 
 
