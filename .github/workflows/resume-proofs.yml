@@ -4,10 +4,11 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 concurrency:
-  group: recover-jannsen-8b9ca46ee93a5556a6c220733de69d664e5b683f
+  group: recover-jannsen-8b9ca46ee93a5556a6c220733de69d664e5b683f-ordered
   cancel-in-progress: false
 
 env:
@@ -23,6 +24,9 @@ jobs:
     name: Recover ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    concurrency:
+      group: ${{ matrix.shard == 'check-05' && 'recover-jannsen-8b9ca46ee93a5556a6c220733de69d664e5b683f' || format('jw-ordered-{0}', matrix.shard) }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -94,6 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           ulimit -s 65536
+          python3 "$RUNNER_TEMP/resume_proofs.py" reserve
           python3 "$RUNNER_TEMP/resume_proofs.py" isolate
       - name: Preserve resource measurements
         if: always()
@@ -123,7 +128,7 @@ jobs:
         with:
           pattern: check-*
           path: tmp/receipts
-      - name: Match all seven scopes against the original verification plan
+      - name: Match all planned scopes against the original verification plan
         run: |
           test "$(git rev-parse HEAD)" = "$BUILD_COMMIT"
           python3 "$V/check_release.py" finish --receipts tmp/receipts

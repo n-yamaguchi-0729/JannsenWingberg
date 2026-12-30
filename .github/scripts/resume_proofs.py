@@ -74,26 +74,196 @@ def original_jobs():
     return scopes
 
 
+PRIOR = 52752836807
+PRIOR_SHA = 'f024674b012d3627c0ac56d01a648410b79de9c2'
+PRIOR_IDS = {'check-01': 163273834659, 'check-02': 163273834144, 'check-03': 163273834557, 'check-04': 163273834656, 'check-05': 163273834676, 'check-06': 163273834634}
+INTERRUPTED = ['check-01', 'check-02', 'check-03', 'check-04']
+TIMEOUTS = [163273834144, 163273834656, 163273834659]
+
+DEFERRED = 'check-05'
+
+
+def prior_checks():
+    record = get(f'runs/{PRIOR}')
+    require(record['id'] == PRIOR and record['run_attempt'] == 1 and record['head_branch'] == 'main'
+            and record['head_sha'] == PRIOR_SHA and record['path'] == '.github/workflows/resume-proofs.yml'
+            and record['repository']['full_name'] == record['head_repository']['full_name'] == REPO
+            and record['event'] == 'workflow_dispatch' and record['name'] == 'Resume interrupted proofs'
+            and (record['status'] in ('in_progress', 'queued') or
+                 (record['status'] == 'completed' and record['conclusion'] in ('failure', 'cancelled', 'timed_out'))),
+            'Changed previous proof recovery')
+    rows = get(f'runs/{PRIOR}/jobs?per_page=100')
+    jobs = {j['name']: j for j in rows['jobs']}
+    labels = {'Recover ' + label for label in SHARDS}
+    require(len(jobs) == len(rows['jobs']) == rows['total_count']
+            and labels <= set(jobs) <= labels | {'Require complete recovery'}
+            and all(j['run_id'] == PRIOR and j['head_sha'] == PRIOR_SHA and j['run_attempt'] == 1
+                    for j in jobs.values()), 'Unexpected jobs in previous proof recovery')
+    result = {label: jobs['Recover ' + label] for label in SHARDS}
+    for label, job in result.items():
+        require(job['id'] == PRIOR_IDS[label], 'Changed proof job')
+        require(job['status'] == 'completed' or
+                (label == DEFERRED and job['status'] == 'in_progress' and record['status'] != 'completed'),
+                'Another proof job may still be active')
+    return result
+
+
+def wait_for_own_job(label):
+    for _ in range(320):
+        previous = prior_checks()[label]
+        if previous['status'] == 'completed':
+            return previous
+        require(label == DEFERRED and previous['id'] == 163273834676, 'Unexpected pending check')
+        print('Waiting for the same independent check to finish:', previous['id'], flush=True)
+        time.sleep(60)
+    raise RuntimeError('The previous check is still active')
+
+
+def deferred_evidence(annotations, log):
+    phases = re.findall(r'\b(build|inventory|selection|export|coverage|nanoda|replay): finished \(', log)
+    return (any(row['annotation_level'] == 'failure' and
+                row['message'] == 'The job has exceeded the maximum execution time of 6h0m0s'
+                for row in annotations)
+            and phases == ['build', 'inventory', 'selection', 'export', 'coverage', 'nanoda']
+            and 'Recovering interrupted check from cached objects check-05 original job 163232345291 artifact 18236433072' in log
+            and any('Read-only Lake check:' in line and '--no-build' in line for line in log.splitlines())
+            and 'replay: running,' in log and 'Verification failed:' not in log
+            and 'REPLAY_COMPLETE' not in log)
+
+
+def deferred_timeout(job):
+    require(job['id'] == PRIOR_IDS[DEFERRED] == 163273834676 and job['status'] == 'completed'
+            and job['conclusion'] == 'cancelled', 'No completed timeout candidate')
+    def read(url):
+        request = urllib.request.Request(url, headers={'User-Agent': 'NYLL-proof-recovery'})
+        request.add_unredirected_header('Authorization', 'Bearer ' + os.environ['GH_TOKEN'])
+        with urllib.request.urlopen(request, timeout=80) as stream:
+            return stream.read()
+    base = 'https://api.github.com/repos/' + REPO
+    for num in range(5):
+        try:
+            annotations = json.loads(read(base + '/check-runs/163273834676/annotations'))
+            log = read(base + '/actions/jobs/163273834676/logs').decode('utf8', 'replace')
+            if deferred_evidence(annotations, log):
+                return True
+        except OSError:
+            if num == 4:
+                raise
+        time.sleep(8)
+    return False
+
+
+def confirmed_timeout(prior):
+    from datetime import datetime
+    if (prior['id'] not in TIMEOUTS + [PRIOR_IDS[DEFERRED]] or prior['conclusion'] != 'cancelled'
+            or not prior.get('started_at') or not prior.get('completed_at')):
+        return False
+    elapsed = datetime.fromisoformat(prior['completed_at']) - datetime.fromisoformat(prior['started_at'])
+    return 21595 <= elapsed.total_seconds() <= 22200 and any(
+        s['name'] == 'Verify the failed scope without recompiling' and s['conclusion'] == 'cancelled'
+        for s in prior['steps'])
+
+
+def choose_source(label, old, prior):
+    require(old['status'] == prior['status'] == 'completed' and prior['id'] == PRIOR_IDS[label],
+            'Unexpected or unfinished job')
+    if old['conclusion'] == 'success':
+        return RUN, BUILD, True
+    require(old['conclusion'] == 'failure', 'Unknown original outcome')
+    if prior['conclusion'] == 'success':
+        return PRIOR, PRIOR_SHA, True
+    require(((label in INTERRUPTED and (prior['conclusion'] in ('failure', 'timed_out') or confirmed_timeout(prior)))
+             or (label == DEFERRED and confirmed_timeout(prior) and deferred_timeout(prior)))
+            and any(step['name'] == 'Restore the pinned objects and set up independent checkers'
+                    and step['conclusion'] == 'success' for step in prior['steps'])
+            and any(step['name'] == 'Verify the failed scope without recompiling'
+                    and step['conclusion'] != 'success' and step['status'] != 'skipped'
+                    and step.get('started_at') and step['conclusion'] != 'skipped'
+                    for step in prior['steps']), 'Not a reviewed interruption')
+    return RUN, BUILD, False
+
+
+def verifier_processes(proc=Path('/proc')):
+    # Never log command arguments or environment. Inspect only descendant Lean processes.
+    found = []
+    seen = set()
+    queue = [os.getpid()]
+    ticks = os.sysconf('SC_CLK_TCK')
+    while queue:
+        pid = queue.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        path = proc / str(pid)
+        try:
+            for children in path.glob('task/*/children'):
+                queue.extend(map(int, children.read_text().split()))
+            if (path / 'comm').read_text().strip() != 'lean':
+                continue
+            fields = (path / 'stat').read_text().rsplit(')', 1)[1].split()
+            sample = dict(pid=pid, startTick=int(fields[19]), state=fields[0],
+                          cpuSeconds=round((int(fields[11]) + int(fields[12])) / ticks, 2),
+                          majorFaults=int(fields[9]))
+            for line in (path / 'status').read_text().splitlines():
+                if line.startswith(('VmRSS:', 'VmSwap:')):
+                    sample[line.split(':')[0] + 'KiB'] = int(line.split()[1])
+            found.append(sample)
+        except (OSError, IndexError, ValueError):
+            continue
+    return found
+
+
+def last_batch(path):
+    try:
+        with path.open('rb') as log:
+            log.seek(max(0, path.stat().st_size - 8192))
+            for row in reversed(log.read().splitlines()):
+                if row.startswith(b'REPLAY_BATCH ') or row.startswith(b'REPLAY_COMPLETE '):
+                    return row[:500].decode('utf8', 'replace')
+    except OSError:
+        pass
+    return None
+
+
+def extra_swap_gib(free_bytes, swap_bytes):
+    # The compiler objects and checker tools are already unpacked. Keep room for export and logs.
+    unit = 1024**3
+    return max(0, min(40 - (swap_bytes + unit - 1) // unit, free_bytes // unit - 12))
+
+
+def extend_swap():
+    require(os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and SHARD in INTERRUPTED + [DEFERRED],
+            'Unexpected verifier')
+    def swap_bytes():
+        return next(int(line.split()[1]) * 1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                    if line.startswith('SwapTotal:'))
+    free = shutil.disk_usage(TEMP).free
+    before = swap_bytes()
+    amount = extra_swap_gib(free, before)
+    print('Available bytes before replay setup:', free, 'swap bytes:', before, 'adding GiB:', amount, flush=True)
+    if amount:
+        path = TEMP / 'replay-extra.swap'
+        require(not path.exists() and not path.is_symlink(), 'Unexpected swap file')
+        for command in (['install', '-m', '600', '/dev/null'], ['fallocate', '-l', f'{amount}G'],
+                        ['mkswap'], ['swapon']):
+            sp.run(['sudo', *command, str(path)], check=True)
+        require(swap_bytes() >= before + amount * 1024**3 - 1024**2, 'Swap increment not active')
+    print('Active swap bytes:', swap_bytes(), 'remaining disk bytes:', shutil.disk_usage(TEMP).free, flush=True)
+
+
 def select():
     require(os.environ['GITHUB_REPOSITORY'] == REPO and os.environ['GITHUB_REF'] == 'refs/heads/main'
             and SHARD in SHARDS, 'Invalid recovery target')
     require(sp.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == BUILD,
             'Wrong checkout for the saved build')
-    for _ in range(350):
-        job = original_jobs()[SHARD]
-        if job['status'] == 'completed':
-            break
-        print('Original verification still running:', job['id'], flush=True)
-        time.sleep(45)
-    require(job['status'] == 'completed' and job['conclusion'] in ('success', 'failure'),
-            'Do not duplicate an active or unknown job')
-    reuse = job['conclusion'] == 'success'
+    job = original_jobs()[SHARD]
+    source_run, source_sha, reuse = choose_source(SHARD, job, wait_for_own_job(SHARD))
     label = SHARD if reuse else 'lean-objects'
-    rows = get(f'runs/{RUN}/artifacts?name={label}&per_page=100')
+    rows = get(f'runs/{source_run}/artifacts?name={label}&per_page=100')
     matches = [a for a in rows['artifacts'] if a['name'] == label and not a['expired']]
     require(len(matches) == 1, 'Missing or ambiguous evidence')
     item = matches[0]
-    require(item['workflow_run']['head_sha'] == BUILD and item['workflow_run']['id'] == RUN,
+    require(item['workflow_run']['head_sha'] == source_sha and item['workflow_run']['id'] == source_run,
             'Artifact not from the pinned build')
     if not reuse:
         require(item['id'] == OBJECTS and item['digest'] == 'sha256:' + ZIP_SHA, 'Wrong build artifact')
@@ -135,10 +305,12 @@ def snapshot():
             directory = directory / line[3:].lstrip('/')
             break
     for key in ['memory.current', 'memory.high', 'memory.max', 'memory.peak',
-                'memory.swap.current', 'memory.events', 'memory.pressure']:
+                'memory.swap.current', 'memory.events', 'memory.pressure', 'cpu.stat']:
         path = directory / key
         if path.is_file():
             values[key] = path.read_text().strip().replace('\n', ' ')
+    values['replayBatch'] = last_batch(OUTPUT / 'replay.log')
+    values['lean'] = verifier_processes()
     values['utc'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     values['stage'] = next((k for k in ['replay', 'nanoda', 'coverage', 'export', 'selection',
                                          'inventory', 'build'] if (OUTPUT / (k + '.json')).exists()), 'init')
@@ -154,16 +326,119 @@ def no_build(command):
     return [*command[:3], '--no-build', *command[3:]]
 
 
+SOURCE_REPLAY = 'd3f583e9297dd099c8950123d35a29757ff1b28e804504ec1777453690e482c2'
+ORDERED_SHA = 'aec78eb760176670f291464c20cc8ecc1fb49eb141f1a5b32d4075626af83594'
+ORDERED_REPLAY = r'''      -- Use the same complete declaration map and thread a single, initially
+      -- empty kernel environment through the official replay. Close each
+      -- input under dependencies, including duplicate private declarations
+      -- whose recorded origin can be later than the module using them.
+      let names := env.header.moduleNames
+      let mut groups : Array (Array Name) := Array.replicate names.size #[]
+      for (n, _) in env.constants.map₁ do
+        let some origin := env.getModuleIdxFor? n
+          | throw <| IO.userError s!"No origin for imported declaration {n}"
+        unless origin.toNat < names.size do
+          throw <| IO.userError s!"Invalid origin for {n}"
+        groups := groups.modify origin.toNat (fun xs => xs.push n)
+      let mut checked := replayEnv.toKernelEnv
+      let mut count := 0
+      let mut seen : Std.HashSet Name := {}
+      let mut todo := #["String.ofList".toName, "Char.ofNat".toName, "Eq".toName]
+      let mut pending : Std.HashMap Name ConstantInfo := {}
+      let mut start := 0
+      for i in [:names.size] do
+        todo := todo ++ groups[i]!
+        while !todo.isEmpty do
+          let n := todo.back!
+          todo := todo.pop
+          if seen.contains n then continue
+          let some info := env.constants.map₁[n]? | continue
+          if n != info.name then
+            throw <| IO.userError s!"Inconsistent entry {n}"
+          seen := seen.insert n
+          pending := pending.insert n info
+          if !info.isUnsafe && !info.isPartial then
+            for dep in info.getUsedConstantsAsSet do
+              if !seen.contains dep then todo := todo.push dep
+            if let .inductInfo val := info then
+              for dep in val.all do todo := todo.push dep
+        if i + 1 == names.size || pending.size >= 12000 ||
+            (names[i]!.getRoot == "Nyll".toName && !pending.isEmpty) then
+          if !pending.isEmpty then
+            IO.println s!"REPLAY_BATCH {start}-{i} last={names[i]!} checked={count}/{env.constants.map₁.size} next={pending.size}"
+            (← IO.getStdout).flush
+            checked ← Lean.Kernel.Environment.replay pending checked
+            for (n, info) in pending do
+              if !info.isUnsafe && !info.isPartial && (checked.find? n).isNone then
+                throw <| IO.userError s!"Missing replayed declaration {n}"
+            count := count + pending.size
+            pending := {}
+          start := i + 1
+      unless pending.isEmpty && seen.size == count && count == env.constants.map₁.size && count > 0 do
+        throw <| IO.userError s!"Incomplete kernel replay {count}/{env.constants.map₁.size}"
+      IO.println s!"REPLAY_COMPLETE {count}/{env.constants.map₁.size}"
+'''
+
+def replay_driver(base, target):
+    require(digest(base) == SOURCE_REPLAY, 'Unrecognized Lean kernel wrapper')
+    text = base.read_text(encoding='utf-8')
+    a = text.index('      let constants : Std.HashMap')
+    b = text.index('      IO.println <| Json.compress', text.index('      discard <| Lean.Kernel.Environment.replay', a))
+    with target.open('xb') as stream:
+        stream.write((text[:a] + ORDERED_REPLAY + text[b:]).encode('utf-8'))
+    require(digest(target) == ORDERED_SHA, 'Ordered replay driver mismatch')
+    return target
+
+
+def audit_batches(path):
+    checked = 0
+    sizes, end = [], []
+    for row in path.read_text(encoding='utf-8').splitlines():
+        if row.startswith('REPLAY_BATCH '):
+            m = re.fullmatch(r'REPLAY_BATCH [0-9]+-[0-9]+ last=.+ checked=([0-9]+)/([0-9]+) next=([0-9]+)', row)
+            require(m and not end and int(m[1]) == checked and int(m[3]) > 0, 'Wrong replay batch')
+            sizes.append(int(m[2]))
+            checked += int(m[3])
+        if row.startswith('REPLAY_COMPLETE '):
+            end.append(row)
+        if row.startswith('{'):
+            item = json.loads(row)
+            if item['phase'] == 'inventory':
+                sizes.append(item['constant_count'])
+    require(checked > 0 and len(sizes) >= 2 and set(sizes) == {checked}
+            and end == [f'REPLAY_COMPLETE {checked}/{checked}'], 'Incomplete replay accounting')
+    return checked
+
+
 def verify():
-    """Use all seven upstream stages. The only command change forbids compilation."""
+    """Use all seven upstream stages. Require cached objects and ordered official kernel replay."""
     sys.path.insert(0, str(V.resolve()))
     from verify import Pipeline
 
     class CachedPipeline(Pipeline):
+
+        def inputs(self):
+            super().inputs()
+            self.driver = replay_driver(V / 'ReplayKernel.lean', TEMP / 'ReplayInOrder.lean')
+            self.sealed[str(self.driver)] = ORDERED_SHA
+            self.sealed[__file__] = digest(Path(__file__))
+
+        def check_replay(self):
+            detail = super().check_replay()
+            detail['replayDriverSha256'] = ORDERED_SHA
+            detail['recoveryScriptSha256'] = self.sealed[__file__]
+            detail['submittedConstants'] = audit_batches(self.out / 'replay.log')
+            return detail
+
         def stage(self, name, command=None, **options):
             if name == 'build':
                 command = no_build(command)
                 print('Read-only Lake check:', command[:6], flush=True)
+            if name == 'replay':
+                expect = ['lake', 'env', str(self.lean), '-j1', '-s65536', '-DautoImplicit=false',
+                          '--run', str((V / 'ReplayKernel.lean').resolve()), *self.manifest['roots']]
+                require(command == expect and self.phase == 'full', 'Changed kernel replay or roots')
+                command = [*expect[:7], str(self.driver), *expect[8:]]
             result = super().stage(name, command, **options)
             if name == 'coverage':
                 # All inventory records have been sealed and validated.
@@ -197,6 +472,12 @@ def verify():
         snapshot()
 
 
+def isolation_available():
+    controllers = Path('/sys/fs/cgroup/cgroup.controllers')
+    return (Path('/run/systemd/system').is_dir() and controllers.is_file()
+            and 'memory' in controllers.read_text().split())
+
+
 def run_isolated():
     """Reserve memory for the hosted runner and keep diagnostics outside the verifier."""
     require(os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and SHARD in SHARDS,
@@ -205,7 +486,7 @@ def run_isolated():
     cmd = [sys.executable, str(Path(__file__).resolve()), 'verify']
     snapshot()
     # Limit the unprivileged verifier separately so the runner can report failures.
-    if Path('/run/systemd/system').exists() and Path('/sys/fs/cgroup/memory.current').exists():
+    if isolation_available():
         high = total * 78 // 100
         hard = total - 2 * 1024**3
         require(hard > high, 'Insufficient runner memory')
@@ -213,24 +494,31 @@ def run_isolated():
         options = ['sudo', 'systemd-run', '--quiet', '--wait', '--pipe', '--collect',
                    '--uid=' + str(os.getuid()), '--gid=' + str(os.getgid()),
                    '--working-directory=' + str(Path.cwd()), '-p', 'MemoryAccounting=yes',
-                   '-p', 'MemoryHigh=' + str(high), '-p', 'MemoryMax=' + str(hard),
                    '-p', 'LimitSTACK=67108864', '-p', 'Nice=5']
         env = {k: os.environ[k] for k in ('PATH', 'HOME', 'USER', 'RUNNER_TEMP', 'GROUP_NAME',
                'LANG', 'ELAN_HOME', 'MATHLIB_CACHE_DIR', 'PYTHONDONTWRITEBYTECODE',
                'RUST_BACKTRACE', 'LEAN_NUM_THREADS', 'GITHUB_WORKSPACE') if k in os.environ}
         options += ['--setenv=' + key + '=' + value for key, value in env.items()]
-        if sp.run([*options, '/usr/bin/true']).returncode == 0:
+        probe = ('cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); '
+                     'test "$(cat "$cg/memory.high")" = "$1" && test "$(cat "$cg/memory.max")" = "$2"')
+        page = os.sysconf('SC_PAGE_SIZE')
+        high -= high % page
+        hard -= hard % page
+        options.extend(['-p', 'MemoryHigh=' + str(high), '-p', 'MemoryMax=' + str(hard)])
+        if sp.run([*options, '/bin/sh', '-ec', probe, 'probe', str(high), str(hard)]).returncode == 0:
             print('Isolated verifier; memory.high', high, 'memory.max', hard, flush=True)
             rc = sp.run([*options, '--unit=' + unit, *cmd]).returncode
             sp.run(['sudo', 'journalctl', '--no-pager', '-u', unit + '.service', '-n', '15'])
             return rc
-    print('No service manager available; using low priority with host telemetry.', flush=True)
+    print('Memory isolation unavailable; using low priority with host telemetry.', flush=True)
     return sp.run(['nice', '-n', '5', *cmd]).returncode
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['select']:
         select()
+    elif sys.argv[1:] == ['reserve']:
+        extend_swap()
     elif sys.argv[1:] == ['isolate']:
         sys.exit(run_isolated())
     elif sys.argv[1:] == ['verify']:
