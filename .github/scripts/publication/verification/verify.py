@@ -22,10 +22,10 @@ import generate_manifest
 from scope import replay_partition, select_scope
 import exact_replay
 
-LEAN = "leanprover/lean4:v4.36.0"
-LEAN_COMMIT = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
-EXPORT_COMMIT = "df81913eee5519d5a88ae5b0fd701b5298cc29ab"
-NANODA_COMMIT = "4c544ed4099c8227f07d5de77ad1e69fb0740a27"
+LEAN = "leanprover/lean4:v4.37.0"
+LEAN_COMMIT = "8ace68f13a4e75a6379035dc8cb6366221ca8c1d"
+EXPORT_COMMIT = "cd26dd8cde59abdaac66874e05bbfd4131d8452b"
+NANODA_COMMIT = "7aa17cf6d5aca6a298db935f5a317076db2d1e25"
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 ALLOWED_PARTS = {(("str", "propext"),), (("str", "Classical"), ("str", "choice")),
                  (("str", "Quot"), ("str", "sound"))}
@@ -90,12 +90,12 @@ def contained_file(base, relative):
 
 
 def verification_workflows(root):
-    """Bind the actual entry workflow and both local reusable workflows."""
+    """Bind the actual entry workflow and the local verification workflow."""
     directory = root / ".github/workflows"
     entries = [directory / name for name in ("lean.yml", "libraries.yml")
                if (directory / name).is_file()]
     require(len(entries) == 1, "Exactly one Lean entry workflow is required")
-    paths = entries + [directory / "library-stage.yml", directory / "proof-check.yml"]
+    paths = entries + [directory / "proof-check.yml"]
     return [contained_file(root, str(path.relative_to(root))) for path in paths]
 
 
@@ -253,23 +253,11 @@ def check_nanoda_output(path, selected_count):
     return {"checkedDeclarationsIncludingDependencies": int(counts[0]), "strictThreeAxioms": True}
 
 
-def check_module_replay(text, expected):
-    """Require the official v4.36 checker to report each planned project module."""
-    actual = re.findall(r"^replaying (\S+)$", text, re.MULTILINE)
-    require(expected and len(actual) == len(expected) and set(actual) == set(expected),
-            "Official leanchecker did not report the exact project module set")
-    return {"officialModuleReplay": "PASS", "moduleCount": len(actual),
-            "importsRecheckedFromEmpty": False}
-
-
 class Pipeline:
     def __init__(self, args):
         self.args = args
         self.phase = getattr(args, "phase", "full")
         require(self.phase in PHASE_STAGES, "Invalid verification phase")
-        self.module_replay = getattr(args, "module_replay", False)
-        require(not self.module_replay or (self.phase == "replay" and args.shard == "all"),
-                "Module replay requires the whole project manifest and the replay phase")
         self.nanoda_threads = getattr(args, "nanoda_threads", 1)
         require(type(self.nanoda_threads) is int and self.nanoda_threads in (1, 2),
                 "NanoDa threads must be 1 or 2")
@@ -297,6 +285,8 @@ class Pipeline:
         self.full_manifest, self.paths = physical_manifest(self.root, self.manifest_path)
         self.config = generate_manifest.load_json(self.config_path)
         self.manifest = select_scope(self.root, self.full_manifest, self.config, self.args.shard)
+        if self.args.shard.startswith("check-"):
+            require(self.phase == "full", "Each CI group must run both proof and replay")
         if self.args.shard.startswith("replay-"):
             require(self.phase == "replay", "A replay shard cannot stand in for the whole proof")
         self.scope_path = self.out / "scope.json"
@@ -326,14 +316,11 @@ class Pipeline:
         # Bind all built exporter olean parts, including server/private companions.
         self.paths += sorted(core_dir.rglob("*.olean*"))
         version = self.capture(["lake", "env", "lean", "--version"])
-        require("version 4.36.0," in version and LEAN_COMMIT in version, "Active Lean version mismatch")
+        require("version 4.37.0," in version and LEAN_COMMIT in version, "Active Lean version mismatch")
         prefix = Path(self.capture(["lake", "env", "lean", "--print-prefix"])).resolve()
+        self.environment["LEAN_SYSROOT"] = str(prefix)
         self.lean = prefix / "bin/lean"
         require(self.lean.is_file(), "Missing active Lean executable")
-        if self.module_replay:
-            self.leanchecker = prefix / "bin/leanchecker"
-            require(self.leanchecker.is_file(), "Missing official Lean checker")
-            self.paths.append(self.leanchecker)
         self.paths += [self.lean, prefix / "src/lean/Lean/Replay.lean"]
         self.paths += sorted((prefix / "lib/lean/Lean").glob("Replay.olean*"))
         self.paths += sorted((prefix / "lib/lean").glob("libleanshared*.so"))
@@ -420,7 +407,12 @@ class Pipeline:
                     receipt["commandResources"] = wait_command(proc, name, log, command_start)
                     receipt["timingsSeconds"]["command"] = receipt["commandResources"]["elapsedSeconds"]
                     receipt["exitCode"] = proc.returncode
-                    require(proc.returncode == 0, name + " process failed")
+                    if proc.returncode:
+                        print(log.read_text(errors="replace")[-4800:], file=sys.stderr)
+                        events = Path("/sys/fs/cgroup/memory.events")
+                        if events.is_file():
+                            print("memory.events:", events.read_text(), file=sys.stderr)
+                        raise VerificationError(f"{name} failed with exit {proc.returncode}")
                 else:
                     receipt["exitCode"] = 0
             if validate is not None:
@@ -502,7 +494,7 @@ class Pipeline:
         require(self.coverage["allSelectedPresent"], "Export omitted selected declarations")
         require(not self.coverage["unexpectedAxiomNameParts"], "Export has unpermitted structural axiom")
         lean = self.coverage["metadata"]["lean"]
-        require(lean["version"] == "4.36.0" and lean["githash"] == LEAN_COMMIT, "Exporter version mismatch")
+        require(lean["version"] == "4.37.0" and lean["githash"] == LEAN_COMMIT, "Exporter version mismatch")
         return {"completeSafeUnion": True, "selectedRootCount": len(self.selectors)}
 
     def check_nanoda(self):
@@ -518,7 +510,7 @@ class Pipeline:
         imports = [r for r in records if r.get("phase") == "inventory"]
         require(len(completed) == len(imports) == 1 and completed[0].get("result") == "PASS",
                 "Missing official kernel replay completion")
-        require(completed[0].get("kernel") == "official Lean 4.36.0", "Replay kernel identity mismatch")
+        require(completed[0].get("kernel") == "official Lean 4.37.0", "Replay kernel identity mismatch")
         require(imports[0]["roots"] == self.manifest["roots"], "Replay root mismatch")
         require(set(self.manifest["moduleRows"]) <= set(imports[0]["loaded_modules"]),
                 "Replay omitted physical manifest modules")
@@ -546,19 +538,15 @@ class Pipeline:
             exact_audit = self.phase == "proof" and "replayClosureLimit" in self.config
             exact_replay_shard = self.phase == "replay" and self.args.shard.startswith("replay-")
             required = list(PHASE_STAGES[self.phase])
-            if self.module_replay:
-                require("replayClosureLimit" not in self.config,
-                        "Module replay and fresh replay shard auditing are different modes")
-                required[-1] = "module-replay"
             if exact_audit:
                 required.append("exact-replay-audit")
             if exact_replay_shard:
                 required.insert(-1, "exact-replay-before")
             final["requiredStages"] = required
             write_json(self.out / "final.json", final)
-            self.stage("build", ["lake", "--no-ansi", "--rehash", "--wfail", "build", *roots])
+            self.stage("build", ["lake", "--no-ansi", "--rehash", "--wfail", "build", *["+" + r for r in roots]])
             if self.phase in ("full", "proof"):
-                self.stage("inventory", ["lake", "env", str(self.lean), "-j1", "-DautoImplicit=false", "--run",
+                self.stage("inventory", ["lake", "env", str(self.lean), "-j1", "-s65536", "-DautoImplicit=false", "--run",
                            str(HERE / "Inventory.lean"), str(self.scope_path), str(self.out)],
                            validate=self.check_inventory,
                            artifacts=[self.out / n for n in INVENTORY_FILES])
@@ -567,7 +555,7 @@ class Pipeline:
                 search = self.capture(["lake", "env", "printenv", "LEAN_PATH"])
                 self.exported = self.out / "selected.ndjson"
                 export_env = {"LEAN_PATH": search + os.pathsep + str(self.export_core_dir)}
-                self.stage("export", [str(self.lean), "-j1", "-DautoImplicit=false", "--run", str(HERE / "ExportSelected.lean"),
+                self.stage("export", [str(self.lean), "-j1", "-s65536", "-DautoImplicit=false", "--run", str(HERE / "ExportSelected.lean"),
                            str(self.selector_path), *roots], output=self.exported, environment=export_env)
                 self.stage("coverage", validate=self.check_export, artifacts=[self.out / "coverage-report.json"])
                 config = nanoda_config(self.exported, self.nanoda_threads)
@@ -575,7 +563,7 @@ class Pipeline:
                 write_json(config_path, config)
                 self.sealed[str(config_path)] = digest(config_path)
                 self.stage("nanoda", [str(self.nanoda), str(config_path)], validate=self.check_nanoda)
-            replay_cmd = ["lake", "env", str(self.lean), "-j1", "-DautoImplicit=false", "--run",
+            replay_cmd = ["lake", "env", str(self.lean), "-j1", "-s65536", "-DautoImplicit=false", "--run",
                           str(HERE / "ReplayKernel.lean")]
             if exact_audit:
                 groups = replay_partition(self.root, self.full_manifest, self.config["replayClosureLimit"])
@@ -591,13 +579,7 @@ class Pipeline:
 
                 self.stage("exact-replay-audit", [*replay_cmd, "--audit-coverage", str(plan)],
                            output=log, validate=seal_exact_audit, artifacts=[plan, receipt])
-            if self.module_replay:
-                self.stage("module-replay", ["lake", "env", str(self.leanchecker), "-v", *roots],
-                           validate=lambda: check_module_replay(
-                               (self.out / "module-replay.log").read_text(),
-                               set(self.manifest["moduleRows"])),
-                           environment={"LEAN_NUM_THREADS": "1"})
-            elif self.phase in ("full", "replay"):
+            if self.phase in ("full", "replay"):
                 args = roots
                 evidence = []
                 if exact_replay_shard:
@@ -620,7 +602,8 @@ class Pipeline:
             require([r["stage"] for r in self.stages] ==
                     required
                     and all(r["passed"] for r in self.stages), "Missing mandatory successful stage")
-            final.update(passed=self.phase == "full", fullPassed=self.phase == "full",
+            final.update(sourceCommit=self.provenance["sourceCommit"], shard=self.args.shard,
+                         passed=self.phase == "full", fullPassed=self.phase == "full",
                          phasePassed=True, status="finished" if self.phase == "full" else "phase_finished",
                          inputsSha256=digest(self.out / "inputs.json"),
                          safeSelectedDeclarations=len(self.selectors) if self.phase != "replay" else None)
@@ -645,8 +628,6 @@ def main(argv=None):
                         help="NanoDa checker threads only; does not change Lean or job parallelism")
     parser.add_argument("--phase", choices=tuple(PHASE_STAGES), default="full",
                         help="CI runs both proof and replay; only full can issue a full PASS receipt")
-    parser.add_argument("--module-replay", action="store_true",
-                        help="Replay each local module against its imports, not from empty")
     args = parser.parse_args(argv)
     try:
         return Pipeline(args).execute()
