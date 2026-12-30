@@ -29,7 +29,7 @@ jobs:
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 5
       matrix:
         shard: [check-03, check-01, check-02, check-04, check-05, check-06]
     env:
@@ -42,6 +42,10 @@ jobs:
       - name: Use the exact sources of the original artifact
         run: |
           set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "7d3ab2618533665806eb16cf6e29ba6973e4b06b"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/scripts/resume_proofs.py .github/workflows/resume-proofs.yml)"
           git merge-base --is-ancestor "$BUILD_COMMIT" HEAD
           git diff --exit-code "$BUILD_COMMIT" HEAD -- '*.lean' lean-toolchain lakefile.toml lake-manifest.json "$V" .github/scripts/proof-manifest-config.json
           cp .github/scripts/resume_proofs.py "$RUNNER_TEMP/"
